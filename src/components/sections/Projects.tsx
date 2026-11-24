@@ -5,6 +5,23 @@ import { useTranslations, useLocale } from 'next-intl'
 import { Link } from '@/i18n/navigation'
 import { PROJECTS, PROJECT_SCREENSHOTS, getProjectText, type Locale } from '@/lib/projects'
 
+const SAAS_IDS = new Set([
+  'kronitt',
+  'growai',
+  'growai-juego',
+  'nievas-academia-deportiva',
+  'experience-fly',
+  'mundialito',
+  'hook-creator',
+  'nexo',
+])
+const ECOM_IDS = new Set([
+  'pajaros-en-la-cabeza',
+  'dulce-hogar',
+  'sitio-automotor',
+  'aura-farm',
+])
+
 export default function Projects() {
   const t = useTranslations('projectsHome')
   const locale = useLocale() as Locale
@@ -29,13 +46,17 @@ export default function Projects() {
   }, [])
 
   // Filter projects by category
+  const isSaas = (p: (typeof PROJECTS)[number]) => SAAS_IDS.has(p.id)
+  const isEcommerce = (p: (typeof PROJECTS)[number]) => ECOM_IDS.has(p.id)
+  const isLanding = (p: (typeof PROJECTS)[number]) => !isSaas(p) && !isEcommerce(p)
+
   const filteredProjects = selectedCategory === 'all'
     ? PROJECTS
     : selectedCategory === 'saas'
-      ? PROJECTS.filter(p => p.tags.some(tag => ['web app', 'saas', 'ia', 'pwa'].includes(tag.toLowerCase())))
+      ? PROJECTS.filter(isSaas)
       : selectedCategory === 'ecommerce'
-        ? PROJECTS.filter(p => p.tags.some(tag => ['e-commerce', 'tienda'].includes(tag.toLowerCase())))
-        : PROJECTS.filter(p => p.tags.some(tag => ['landing', 'portal', 'catálogo', 'servicios'].includes(tag.toLowerCase())))
+        ? PROJECTS.filter(isEcommerce)
+        : PROJECTS.filter(isLanding)
 
   const total = filteredProjects.length
 
@@ -234,9 +255,9 @@ export default function Projects() {
       >
         {[
           { id: 'all', label: `Todos (${PROJECTS.length})` },
-          { id: 'saas', label: 'Web Apps & SaaS (3)' },
-          { id: 'ecommerce', label: 'E-commerce (2)' },
-          { id: 'landing', label: 'Landings & Portales (5)' },
+          { id: 'saas', label: `Web Apps & SaaS (${PROJECTS.filter(isSaas).length})` },
+          { id: 'ecommerce', label: `E-commerce (${PROJECTS.filter(isEcommerce).length})` },
+          { id: 'landing', label: `Landings & Negocios (${PROJECTS.filter(isLanding).length})` },
         ].map(filter => {
           const active = selectedCategory === filter.id
           return (
@@ -365,39 +386,59 @@ export default function Projects() {
                   </div>
 
                   {/* URL Pill */}
-                  <a
-                    href={p.href}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    onClick={e => e.stopPropagation()}
-                    title={`Abrir ${domain} en nueva pestaña`}
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: '0.25rem',
-                      background: 'rgba(255,255,255,0.06)',
-                      borderRadius: 4,
-                      padding: '2px 8px',
-                      fontFamily: 'var(--font-mono)',
-                      fontSize: isMobile ? '0.55rem' : '0.625rem',
-                      color: 'var(--color-faint)',
-                      textDecoration: 'none',
-                      whiteSpace: 'nowrap',
-                      overflow: 'hidden',
-                      textOverflow: 'ellipsis',
-                      maxWidth: isMobile ? 130 : 180,
-                      transition: 'color 0.2s',
-                    }}
-                    onMouseEnter={e => {
-                      ;(e.currentTarget as HTMLAnchorElement).style.color = p.color
-                    }}
-                    onMouseLeave={e => {
-                      ;(e.currentTarget as HTMLAnchorElement).style.color = 'var(--color-faint)'
-                    }}
-                  >
-                    <span>{domain}</span>
-                    <span style={{ fontSize: '0.6rem', opacity: 0.7 }}>↗</span>
-                  </a>
+                  {!p.isPrivate && p.href ? (
+                    <a
+                      href={p.href}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      onClick={e => e.stopPropagation()}
+                      title={`Abrir ${domain} en nueva pestaña`}
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '0.25rem',
+                        background: 'rgba(255,255,255,0.06)',
+                        borderRadius: 4,
+                        padding: '2px 8px',
+                        fontFamily: 'var(--font-mono)',
+                        fontSize: isMobile ? '0.55rem' : '0.625rem',
+                        color: 'var(--color-faint)',
+                        textDecoration: 'none',
+                        whiteSpace: 'nowrap',
+                        overflow: 'hidden',
+                        textOverflow: 'ellipsis',
+                        maxWidth: isMobile ? 130 : 180,
+                        transition: 'color 0.2s',
+                      }}
+                      onMouseEnter={e => {
+                        ;(e.currentTarget as HTMLAnchorElement).style.color = p.color
+                      }}
+                      onMouseLeave={e => {
+                        ;(e.currentTarget as HTMLAnchorElement).style.color = 'var(--color-faint)'
+                      }}
+                    >
+                      <span>{domain}</span>
+                      <span style={{ fontSize: '0.6rem', opacity: 0.7 }}>↗</span>
+                    </a>
+                  ) : (
+                    <div
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '0.25rem',
+                        background: 'rgba(255,255,255,0.04)',
+                        borderRadius: 4,
+                        padding: '2px 8px',
+                        fontFamily: 'var(--font-mono)',
+                        fontSize: isMobile ? '0.55rem' : '0.625rem',
+                        color: 'var(--color-faint)',
+                      }}
+                      title="Aplicación de uso privado y exclusivo"
+                    >
+                      <span>{p.isPrivate ? 'app-privada.local' : domain}</span>
+                      <span style={{ fontSize: '0.6rem', opacity: 0.8 }}>🔒</span>
+                    </div>
+                  )}
 
                   {/* Live status badge */}
                   <div style={{ display: 'flex', alignItems: 'center', gap: '0.3rem' }}>
@@ -595,7 +636,7 @@ export default function Projects() {
                       borderTop: '1px solid rgba(255,255,255,0.08)',
                     }}
                   >
-                    {p.href && (
+                    {!p.isPrivate && p.href ? (
                       <a
                         href={p.href}
                         target="_blank"
@@ -633,7 +674,29 @@ export default function Projects() {
                         <span>Visitar web</span>
                         <span>↗</span>
                       </a>
-                    )}
+                    ) : p.isPrivate ? (
+                      <div
+                        style={{
+                          flex: 1,
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          gap: '0.3rem',
+                          padding: '0.45rem 0.6rem',
+                          borderRadius: 8,
+                          border: '1px solid rgba(255,255,255,0.08)',
+                          background: 'rgba(255,255,255,0.03)',
+                          color: 'var(--color-muted)',
+                          fontFamily: 'var(--font-mono)',
+                          fontSize: '0.62rem',
+                          fontWeight: 600,
+                          letterSpacing: '0.02em',
+                        }}
+                        title="Proyecto de uso privado. No posee acceso público."
+                      >
+                        <span>🔒 Uso privado</span>
+                      </div>
+                    ) : null}
 
                     <Link
                       href={`/proyectos?id=${p.id}`}
@@ -781,7 +844,16 @@ export default function Projects() {
         </div>
 
         {/* Project indicator pills */}
-        <div style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
+        <div
+          style={{
+            display: 'flex',
+            gap: '5px',
+            alignItems: 'center',
+            justifyContent: 'center',
+            maxWidth: '92vw',
+            flexWrap: 'wrap',
+          }}
+        >
           {filteredProjects.map((p, idx) => {
             const isCurrent = idx === activeIndex
             return (

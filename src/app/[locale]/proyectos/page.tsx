@@ -37,7 +37,8 @@ export default function ProyectosPage() {
     const params = new URLSearchParams(window.location.search)
     const targetId = params.get('id') || params.get('project')
     if (targetId) {
-      const idx = PROJECTS.findIndex(p => p.id === targetId)
+      const cleanTarget = targetId.toLowerCase()
+      const idx = PROJECTS.findIndex(p => p.id === cleanTarget || (cleanTarget === 'onmas' && p.id === 'entre-rios-on'))
       if (idx !== -1) {
         setCurrentIndex(idx)
         setPageState('carousel')
@@ -485,7 +486,7 @@ function ProjectCard({ project: rawProject, direction }: { project: Project; dir
       </div>
 
       {/* Live Project Link Button */}
-      {project.href && (
+      {!rawProject.isPrivate && project.href ? (
         <a
           href={project.href}
           target="_blank"
@@ -522,7 +523,24 @@ function ProjectCard({ project: rawProject, direction }: { project: Project; dir
           <span>{t('viewProject')}</span>
           <span>↗</span>
         </a>
-      )}
+      ) : rawProject.isPrivate ? (
+        <div
+          style={{
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: '0.4rem',
+            padding: '0.6rem 1.5rem',
+            border: '1px solid rgba(255,255,255,0.15)',
+            borderRadius: 99,
+            color: 'var(--color-muted)',
+            fontFamily: 'var(--font-ui)',
+            fontSize: '0.85rem',
+            background: 'rgba(255,255,255,0.03)',
+          }}
+        >
+          <span>🔒 Proyecto de uso privado (acceso restringido)</span>
+        </div>
+      ) : null}
 
       {/* Tech Spec & Case Study Buttons */}
       {(project.techSpec || project.techSpecs || project.caseStudy) && (
