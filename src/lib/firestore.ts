@@ -253,7 +253,7 @@ export async function getHistorialPagos(clienteId: string): Promise<HistorialPag
         if (isNievasQuery && (cNombre.includes('nievas') || cUrl.includes('nievas') || NIEVAS_IDS.includes(cIdLower))) {
           matchingClientDocIds.add(cId)
         }
-        if (isElectrosaleQuery && (cNombre.includes('electrosale') || cUrl.includes('electrosale') || ELECTROSALE_IDS.map(s => s.toLowerCase()).includes(cIdLower))) {
+        if (isElectrosaleQuery && (cNombre.includes('electrosale') || cUrl.includes('electrosale') || cUrl.includes('electro-sale') || ELECTROSALE_IDS.map(s => s.toLowerCase()).includes(cIdLower))) {
           matchingClientDocIds.add(cId)
         }
       })

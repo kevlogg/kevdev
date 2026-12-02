@@ -51,7 +51,7 @@ export async function GET(req: Request) {
         if (isAutomotorQuery && (cNom.includes('automotor') || cUrl.includes('automotor') || cId.includes('j7rq'))) return true
         if (isNievasQuery && (cNom.includes('nievas') || cUrl.includes('nievas') || cId.includes('ji5nhkgmz6nn9dceyjib'))) return true
         if (isMvQuery && (cNom.includes('mv') || cNom.includes('electricista') || cNom.includes('vallejos') || cId.includes('e3m06'))) return true
-        if (isElectrosaleQuery && (cNom.includes('electrosale') || cUrl.includes('electrosale') || cId.includes('3gbwmxyvsxcnhcacxbw4'))) return true
+        if (isElectrosaleQuery && (cNom.includes('electrosale') || cUrl.includes('electrosale') || cUrl.includes('electro-sale') || cId.includes('3gbwmxyvsxcnhcacxbw4'))) return true
         return false
       })
 
