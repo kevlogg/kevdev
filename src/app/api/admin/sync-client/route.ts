@@ -37,6 +37,8 @@ export async function POST(req: Request) {
         rawUrl = 'https://loscalvoscompresores.com'
       } else if (normSearch.includes('dulce') || normSearch.includes('hogar')) {
         rawUrl = 'https://dulcehogarmuebles.com.ar'
+      } else if (normSearch.includes('electrosale') || normSearch.includes('3gbwmxyvsxcnhcacxbw4')) {
+        rawUrl = 'https://electrosale-beta.vercel.app'
       }
     }
 

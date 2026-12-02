@@ -186,6 +186,7 @@ const ONMAS_IDS = ['onmas', 'entre-rios-on', 'entre_rios_on', 'entrerios-on', 'e
 const AUTOMOTOR_IDS = ['sitioautomotor', 'sitio-automotor', 'sitio_automotor', 'j7rqjxzppbba1bgp1pb7', 'J7RqjxzpPBaG1bGp1pB7']
 const NIEVAS_IDS = ['nievas', 'nievasacademia', 'nievas-academia', 'nievas-academia-deportiva', 'ji5nhkgmz6nn9dceyjib']
 const MV_IDS = ['mv-electricista', 'mv-electricidad', 'mvelectricista', 'mvelectricidad', 'e3m06nkwjqsvowts3tzr', 'E3m06nKWjQsVOwts3TzR']
+const ELECTROSALE_IDS = ['electrosale', 'electro-sale', 'electro_sale', '3gbwmxyvsxcnhcacxbw4', '3gbWmXyVSXcnhcACXBw4']
 
 export async function getHistorialPagos(clienteId: string): Promise<HistorialPago[]> {
   try {
@@ -198,6 +199,7 @@ export async function getHistorialPagos(clienteId: string): Promise<HistorialPag
     const isAutomotorQuery = AUTOMOTOR_IDS.includes(normId) || normId.includes('automotor') || normId.includes('sitio') || normId.includes('j7rq')
     const isNievasQuery = NIEVAS_IDS.includes(normId) || normId.includes('nievas')
     const isMvQuery = MV_IDS.includes(normId) || normId.includes('mv') || normId.includes('electricista') || normId.includes('vallejos')
+    const isElectrosaleQuery = ELECTROSALE_IDS.map(s => s.toLowerCase()).includes(normId) || normId.includes('electrosale') || normId.includes('3gbwmxyvsxcnhcacxbw4')
 
     // Resolver IDs de documentos de clientes coincidentes en Firestore
     const matchingClientDocIds = new Set<string>([clienteId, normId])
@@ -215,6 +217,11 @@ export async function getHistorialPagos(clienteId: string): Promise<HistorialPag
     if (isMvQuery) {
       matchingClientDocIds.add('E3m06nKWjQsVOwts3TzR')
       matchingClientDocIds.add('e3m06nkwjqsvowts3tzr')
+    }
+    if (isElectrosaleQuery) {
+      matchingClientDocIds.add('3gbWmXyVSXcnhcACXBw4')
+      matchingClientDocIds.add('3gbwmxyvsxcnhcacxbw4')
+      matchingClientDocIds.add('electrosale')
     }
     try {
       const cliSnap = await getDocs(collection(db, 'clientes'))
@@ -246,6 +253,9 @@ export async function getHistorialPagos(clienteId: string): Promise<HistorialPag
         if (isNievasQuery && (cNombre.includes('nievas') || cUrl.includes('nievas') || NIEVAS_IDS.includes(cIdLower))) {
           matchingClientDocIds.add(cId)
         }
+        if (isElectrosaleQuery && (cNombre.includes('electrosale') || cUrl.includes('electrosale') || ELECTROSALE_IDS.map(s => s.toLowerCase()).includes(cIdLower))) {
+          matchingClientDocIds.add(cId)
+        }
       })
     } catch (cliErr) {
       console.warn('[getHistorialPagos] Warning buscando doc IDs de clientes:', cliErr)
@@ -271,6 +281,7 @@ export async function getHistorialPagos(clienteId: string): Promise<HistorialPag
         if (isOnmasQuery && (ONMAS_IDS.includes(pNormLower) || pNormLower.includes('onmas') || pNormLower.includes('entre-rios') || pNormLower.includes('entrerios'))) return true
         if (isAutomotorQuery && (AUTOMOTOR_IDS.includes(pNormLower) || pNormLower.includes('automotor') || pNormLower.includes('sitio'))) return true
         if (isMvQuery && (MV_IDS.includes(pNormLower) || pNormLower.includes('mv') || pNormLower.includes('electricista') || pNormLower.includes('vallejos'))) return true
+        if (isElectrosaleQuery && (ELECTROSALE_IDS.map(s => s.toLowerCase()).includes(pNormLower) || pNormLower.includes('electrosale') || pNormLower.includes('3gbwmxyvsxcnhcacxbw4'))) return true
         return false
       })
       .sort((a, b) => (b.fecha || '').localeCompare(a.fecha || ''))
