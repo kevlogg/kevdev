@@ -4,7 +4,7 @@ import { useEffect, useState, useRef, useMemo } from 'react'
 import { useParams, useRouter } from 'next/navigation'
 import {
   getCliente, updateCliente, deleteCliente, getChecklistProgreso, toggleChecklistStep,
-  getHistorialPagos, addHistorialPago, togglePagoConfirmado, deleteHistorialPago,
+  getHistorialPagos, addHistorialPago, togglePagoConfirmado, updateHistorialPago, deleteHistorialPago,
   type Cliente, type EstadoCliente, type DemoEstado, type Situacion, type EstadoPago, type HistorialPago,
   type MetodoCobro,
 } from '@/lib/firestore'
@@ -68,7 +68,9 @@ export default function ClienteDetailPage() {
   }, [pagos])
   const [saving,          setSaving]          = useState(false)
   const [saved,           setSaved]           = useState(false)
+  const [saveError,       setSaveError]       = useState('')
   const [form,            setForm]            = useState<Partial<Cliente>>({})
+  const [montoMensualInput, setMontoMensualInput] = useState('')
   const [showPass,        setShowPass]        = useState(false)
   const [showDeleteModal, setShowDeleteModal] = useState(false)
   const [deleting,        setDeleting]        = useState(false)
@@ -97,8 +99,13 @@ export default function ClienteDetailPage() {
     confirmado: true,
   })
   const [savingPago, setSavingPago] = useState(false)
+  const [editingPagoId, setEditingPagoId] = useState<string | null>(null)
+  const [editingConcepto, setEditingConcepto] = useState('')
+  const [savingConceptoId, setSavingConceptoId] = useState<string | null>(null)
 
   const notasTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const montoTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const lastSavedMontoRef = useRef<number | undefined>(undefined)
 
   useEffect(() => {
     async function load() {
@@ -111,6 +118,8 @@ export default function ClienteDetailPage() {
         if (!c) { router.replace('/admin/clientes'); return }
         setCliente(c)
         setForm(c)
+        setMontoMensualInput(c.montoMensual !== undefined && c.montoMensual !== null ? String(c.montoMensual) : '')
+        lastSavedMontoRef.current = Number(c.montoMensual ?? 0)
         setProgreso(p)
         setPagos(h)
       } catch {
@@ -125,11 +134,20 @@ export default function ClienteDetailPage() {
   useEffect(() => {
     return () => {
       if (notasTimer.current) clearTimeout(notasTimer.current)
+      if (montoTimer.current) clearTimeout(montoTimer.current)
     }
   }, [])
 
-  async function saveField(field: EditableField, value: any) {
+  function parseMonto(raw: string): number {
+    const trimmed = raw.trim()
+    if (!trimmed) return 0
+    const n = Number(trimmed)
+    return Number.isFinite(n) && n >= 0 ? n : 0
+  }
+
+  async function saveField(field: EditableField, value: any): Promise<boolean> {
     setSaving(true)
+    setSaveError('')
     try {
       const parsedValue = (field === 'montoMensual' || field === 'montoPagoUnico' || field === 'diaVencimiento')
         ? (typeof value === 'number' ? value : parseFloat(value) || 0)
@@ -138,10 +156,27 @@ export default function ClienteDetailPage() {
       setCliente(prev => prev ? { ...prev, [field]: parsedValue } : prev)
       setSaved(true)
       setTimeout(() => setSaved(false), 1800)
-    } catch {
-      // save failed silently - form value stays as edited
+      return true
+    } catch (err) {
+      console.error('Error al guardar campo:', field, err)
+      setSaveError('Error al guardar. Revisá tu conexión.')
+      setTimeout(() => setSaveError(''), 4000)
+      return false
     } finally {
       setSaving(false)
+    }
+  }
+
+  async function commitMontoMensual(rawValue: string) {
+    if (montoTimer.current) {
+      clearTimeout(montoTimer.current)
+      montoTimer.current = null
+    }
+    const parsed = parseMonto(rawValue)
+    if (parsed === lastSavedMontoRef.current) return
+    const ok = await saveField('montoMensual', parsed)
+    if (ok) {
+      lastSavedMontoRef.current = parsed
     }
   }
 
@@ -271,17 +306,66 @@ export default function ClienteDetailPage() {
             })
             .catch(err => console.warn('Fallo al sincronizar toggle en cliente:', err))
           }
-
-          // Notificar cambio general de estado de cuenta
-          fetch('/api/admin/sync-client', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ clienteId: cliente.id, url: cliente.url })
-          }).catch(() => {})
         }
       }
     } catch (err) {
       console.error('Error al actualizar pago:', err);
+    }
+  }
+
+  function startEditConcepto(pago: HistorialPago) {
+    if (!pago.id) return
+    setEditingPagoId(pago.id)
+    setEditingConcepto(pago.concepto || '')
+  }
+
+  function cancelEditConcepto() {
+    setEditingPagoId(null)
+    setEditingConcepto('')
+  }
+
+  async function handleSaveConcepto(pago: HistorialPago) {
+    if (!pago.id) return
+    const nuevoConcepto = editingConcepto.trim()
+    if (!nuevoConcepto) {
+      cancelEditConcepto()
+      return
+    }
+    if (nuevoConcepto === (pago.concepto || '').trim()) {
+      cancelEditConcepto()
+      return
+    }
+    setSavingConceptoId(pago.id)
+    try {
+      await updateHistorialPago(pago.id, { concepto: nuevoConcepto })
+      setPagos(prev => prev.map(item => item.id === pago.id ? { ...item, concepto: nuevoConcepto } : item))
+      setEditingPagoId(null)
+      setEditingConcepto('')
+      setSaved(true)
+      setTimeout(() => setSaved(false), 1800)
+
+      fetch('/api/admin/push-payment', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'add',
+          clientUrl: cliente?.url || '',
+          paymentData: {
+            id: pago.id,
+            clienteId: id,
+            amount: pago.monto,
+            date: pago.fecha,
+            concept: nuevoConcepto,
+            medioPago: pago.medioPago || 'Transferencia',
+            confirmed: pago.confirmado,
+          },
+        }),
+      }).catch(() => {})
+    } catch (err) {
+      console.error('Error al actualizar concepto del pago:', err)
+      alert('No se pudo actualizar el concepto del pago.')
+    } finally {
+      setSavingConceptoId(null)
     }
   }
 
@@ -336,7 +420,16 @@ export default function ClienteDetailPage() {
       if (data.success) {
         // Aplicar actualizaciones y nuevos pagos con la sesión autenticada del navegador
         if (data.updates && Object.keys(data.updates).length > 0) {
-          await updateCliente(cliente.id, data.updates).catch(() => {})
+          const safeUpdates = { ...data.updates }
+          if (Number(cliente.montoMensual) > 0) {
+            delete safeUpdates.montoMensual
+          }
+          if (Number(cliente.montoPagoUnico) > 0) {
+            delete safeUpdates.montoPagoUnico
+          }
+          if (Object.keys(safeUpdates).length > 0) {
+            await updateCliente(cliente.id, safeUpdates).catch(() => {})
+          }
         }
         if (data.paymentsToImport && Array.isArray(data.paymentsToImport) && data.paymentsToImport.length > 0) {
           const currentPagos = await getHistorialPagos(cliente.id).catch(() => [])
@@ -360,7 +453,12 @@ export default function ClienteDetailPage() {
           getCliente(cliente.id),
           getHistorialPagos(cliente.id),
         ])
-        if (c) { setCliente(c); setForm(c) }
+        if (c) {
+          setCliente(c)
+          setForm(c)
+          setMontoMensualInput(c.montoMensual !== undefined && c.montoMensual !== null ? String(c.montoMensual) : '')
+          lastSavedMontoRef.current = Number(c.montoMensual ?? 0)
+        }
         setPagos(h)
 
         // Registrar todos los pagos en el PaymentsStore de KevDev
@@ -466,6 +564,11 @@ export default function ClienteDetailPage() {
           {saved && (
             <span style={{ fontFamily: 'var(--font-mono)', fontSize: '0.6875rem', color: '#4ade80', letterSpacing: '0.06em' }}>
               Guardado
+            </span>
+          )}
+          {saveError && (
+            <span style={{ fontFamily: 'var(--font-mono)', fontSize: '0.6875rem', color: '#f87171', letterSpacing: '0.04em' }}>
+              {saveError}
             </span>
           )}
           <select
@@ -645,9 +748,23 @@ export default function ClienteDetailPage() {
             <input
               type="number"
               placeholder="ej: 25000"
-              value={form.montoMensual ?? ''}
-              onChange={e => setForm(f => ({ ...f, montoMensual: parseFloat(e.target.value) || 0 }))}
-              onBlur={e => saveField('montoMensual', form.montoMensual ?? 0)}
+              value={montoMensualInput}
+              onChange={e => {
+                const val = e.target.value
+                setMontoMensualInput(val)
+                setForm(f => ({ ...f, montoMensual: parseMonto(val) }))
+                if (montoTimer.current) clearTimeout(montoTimer.current)
+                montoTimer.current = setTimeout(() => {
+                  commitMontoMensual(val)
+                }, 600)
+              }}
+              onBlur={e => commitMontoMensual(e.target.value)}
+              onKeyDown={e => {
+                if (e.key === 'Enter') {
+                  e.preventDefault()
+                  e.currentTarget.blur()
+                }
+              }}
               style={inputStyle}
             />
           </label>
@@ -840,7 +957,91 @@ export default function ClienteDetailPage() {
                         {formatFechaDisplay(p.fecha)}
                       </td>
                       <td style={{ padding: '10px 12px', fontFamily: 'var(--font-ui)', fontSize: '0.8125rem', color: 'var(--color-star)' }}>
-                        {p.concepto}
+                        {editingPagoId === p.id ? (
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                            <input
+                              autoFocus
+                              value={editingConcepto}
+                              disabled={savingConceptoId === p.id}
+                              onChange={e => setEditingConcepto(e.target.value)}
+                              onKeyDown={e => {
+                                if (e.key === 'Enter') {
+                                  e.preventDefault()
+                                  handleSaveConcepto(p)
+                                } else if (e.key === 'Escape') {
+                                  e.preventDefault()
+                                  cancelEditConcepto()
+                                }
+                              }}
+                              style={{ ...inputStyle, padding: '4px 8px', fontSize: '0.8125rem', minWidth: 160 }}
+                            />
+                            <button
+                              type="button"
+                              disabled={savingConceptoId === p.id}
+                              onClick={() => handleSaveConcepto(p)}
+                              title="Guardar concepto"
+                              style={{
+                                background: 'rgba(74, 222, 128, 0.14)',
+                                color: '#4ade80',
+                                border: '1px solid rgba(74, 222, 128, 0.35)',
+                                borderRadius: 6,
+                                padding: '4px 8px',
+                                fontSize: '0.75rem',
+                                cursor: savingConceptoId === p.id ? 'wait' : 'pointer',
+                                lineHeight: 1,
+                              }}
+                            >
+                              ✓
+                            </button>
+                            <button
+                              type="button"
+                              disabled={savingConceptoId === p.id}
+                              onClick={cancelEditConcepto}
+                              title="Cancelar edición"
+                              style={{
+                                background: 'transparent',
+                                color: 'var(--color-muted)',
+                                border: '1px solid var(--color-border)',
+                                borderRadius: 6,
+                                padding: '4px 8px',
+                                fontSize: '0.75rem',
+                                cursor: 'pointer',
+                                lineHeight: 1,
+                              }}
+                            >
+                              ✕
+                            </button>
+                          </div>
+                        ) : (
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                            <span
+                              onClick={() => p.id && startEditConcepto(p)}
+                              title="Clic para editar concepto"
+                              style={{ cursor: p.id ? 'pointer' : 'default' }}
+                            >
+                              {p.concepto || '—'}
+                            </span>
+                            {p.id && (
+                              <button
+                                type="button"
+                                onClick={() => startEditConcepto(p)}
+                                title="Editar concepto"
+                                style={{
+                                  background: 'none',
+                                  border: 'none',
+                                  color: 'var(--color-muted)',
+                                  cursor: 'pointer',
+                                  fontSize: '0.75rem',
+                                  padding: '2px 4px',
+                                  lineHeight: 1,
+                                  opacity: 0.75,
+                                }}
+                              >
+                                ✏️
+                              </button>
+                            )}
+                          </div>
+                        )}
                       </td>
                       <td style={{ padding: '10px 12px', fontFamily: 'var(--font-ui)', fontSize: '0.75rem', color: 'var(--color-muted)', whiteSpace: 'nowrap' }}>
                         <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>

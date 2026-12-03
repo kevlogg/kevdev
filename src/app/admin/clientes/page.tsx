@@ -162,7 +162,16 @@ export default function ClientesPage() {
         const data = await res.json().catch(() => ({}))
         if (data.success) {
           if (data.updates && Object.keys(data.updates).length > 0) {
-            await updateCliente(c.id, data.updates).catch(() => {})
+            const safeUpdates = { ...data.updates }
+            if (Number(c.montoMensual) > 0) {
+              delete safeUpdates.montoMensual
+            }
+            if (Number(c.montoPagoUnico) > 0) {
+              delete safeUpdates.montoPagoUnico
+            }
+            if (Object.keys(safeUpdates).length > 0) {
+              await updateCliente(c.id, safeUpdates).catch(() => {})
+            }
           }
           if (!data.serverSyncedCount && data.paymentsToImport && Array.isArray(data.paymentsToImport)) {
             for (const p of data.paymentsToImport) {
@@ -474,6 +483,11 @@ export default function ClientesPage() {
                         <span style={{ fontFamily: 'var(--font-ui)', fontSize: '0.875rem', color: 'var(--color-muted)', cursor: 'pointer' }}>
                           {c.plan || (c.montoMensual ? `$${c.montoMensual.toLocaleString('es-AR')}/mes` : '—')}
                         </span>
+                        {c.plan && Number(c.montoMensual) > 0 && !c.plan.includes('$') && (
+                          <span style={{ fontFamily: 'var(--font-mono)', fontSize: '0.6875rem', color: '#4ade80' }}>
+                            ${Number(c.montoMensual).toLocaleString('es-AR')}/mes
+                          </span>
+                        )}
                         <div style={{ display: 'flex', alignItems: 'center', gap: 4, flexWrap: 'wrap' }}>
                           {c.estadoPago === 'AL_DIA' && (
                             <span style={{ fontFamily: 'var(--font-mono)', fontSize: '0.625rem', color: '#4ade80', background: 'rgba(74, 222, 128, 0.1)', border: '1px solid rgba(74, 222, 128, 0.3)', borderRadius: 99, padding: '1px 6px' }}>

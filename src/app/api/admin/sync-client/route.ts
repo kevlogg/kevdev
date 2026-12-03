@@ -49,6 +49,8 @@ export async function POST(req: Request) {
       )
     }
 
+    const clienteLoadedFromDb = Boolean(cliente)
+
     // Si cliente no existe en Firestore todavía, sintetizar objeto seguro
     if (!cliente) {
       cliente = {
@@ -78,11 +80,13 @@ export async function POST(req: Request) {
         const cfgData = await cfgRes.json()
         const config = cfgData.config || cfgData
 
-        if (config.monthly_amount) {
-          updates.montoMensual = config.monthly_amount
+        const existingMontoMensual = Number(cliente?.montoMensual || 0)
+        const existingMontoPagoUnico = Number(cliente?.montoPagoUnico || 0)
+        if (clienteLoadedFromDb && config.monthly_amount && existingMontoMensual <= 0) {
+          updates.montoMensual = Number(config.monthly_amount)
         }
-        if (config.one_time_amount) {
-          updates.montoPagoUnico = config.one_time_amount
+        if (clienteLoadedFromDb && config.one_time_amount && existingMontoPagoUnico <= 0) {
+          updates.montoPagoUnico = Number(config.one_time_amount)
         }
 
         if (config.monthly_next_date) {

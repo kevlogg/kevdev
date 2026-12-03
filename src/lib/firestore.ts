@@ -317,6 +317,14 @@ export async function togglePagoConfirmado(
   await updateDoc(doc(db, 'historialPagos', id), { confirmado })
 }
 
+export async function updateHistorialPago(
+  id: string,
+  data: Partial<Pick<HistorialPago, 'concepto' | 'monto' | 'fecha' | 'medioPago' | 'confirmado'>>,
+): Promise<void> {
+  await ensureServerAuth()
+  await updateDoc(doc(db, 'historialPagos', id), data)
+}
+
 export async function deleteHistorialPago(id: string): Promise<void> {
   await deleteDoc(doc(db, 'historialPagos', id))
 }
