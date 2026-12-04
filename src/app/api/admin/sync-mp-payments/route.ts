@@ -14,11 +14,14 @@ import type { Cliente } from '@/lib/firestore'
 
 export const dynamic = 'force-dynamic'
 
-const MP_ACCESS_TOKEN = process.env.MP_ACCESS_TOKEN
+function normalizeToken(val: string): string {
+  return val.toLowerCase().replace(/[^a-z0-9]/g, '')
+}
 
 export async function POST() {
   try {
-    if (!MP_ACCESS_TOKEN) {
+    const mpAccessToken = (process.env.MP_ACCESS_TOKEN || '').trim()
+    if (!mpAccessToken) {
       return NextResponse.json(
         { error: 'MP_ACCESS_TOKEN no está configurado en las variables de entorno.' },
         { status: 500 }
@@ -34,20 +37,23 @@ export async function POST() {
     // Helper para emparejar un pago o suscripción con un cliente
     const findMatchingCliente = (textSearch: string, extRef?: string, preapprovalId?: string): Cliente | undefined => {
       const target = (textSearch || '').toLowerCase()
+      const targetNorm = normalizeToken(target)
       const ref = (extRef || '').toLowerCase()
+      const refNorm = normalizeToken(ref)
 
       // 1. Coincidencia por preapproval ID guardado
       if (preapprovalId) {
-        const found = clientes.find(c => c.mpPreapprovalId === preapprovalId)
+        const found = clientes.find(c => c.mpPreapprovalId && c.mpPreapprovalId.toLowerCase() === preapprovalId.toLowerCase())
         if (found) return found
       }
 
       // 2. Coincidencia por external reference
       if (ref) {
         const found = clientes.find(c => {
-          const cName = (c.nombre || '').toLowerCase().replace(/\s+/g, '')
-          const cUrl = (c.url || '').toLowerCase()
-          return ref.includes(cName) || (cUrl && ref.includes(cUrl.replace(/https?:\/\//, '').split('.')[0]))
+          const cName = normalizeToken(c.nombre || '')
+          const cUrl = (c.url || '').toLowerCase().replace(/^https?:\/\//, '').replace(/\/.*$/, '').replace(/^www\./, '').split('.')[0]
+          const cUrlNorm = normalizeToken(cUrl)
+          return (cName && refNorm.includes(cName)) || (cUrl && (ref.includes(cUrl) || (cUrlNorm && refNorm.includes(cUrlNorm))))
         })
         if (found) return found
       }
@@ -55,7 +61,8 @@ export async function POST() {
       // 3. Coincidencia por nombre o URL en la descripción / motivo
       return clientes.find(c => {
         const nameClean = (c.nombre || '').toLowerCase().trim()
-        if (nameClean && nameClean.length >= 3 && target.includes(nameClean)) return true
+        const nameNorm = normalizeToken(nameClean)
+        if (nameClean && nameClean.length >= 3 && (target.includes(nameClean) || (nameNorm.length >= 3 && targetNorm.includes(nameNorm)))) return true
 
         const urlClean = (c.url || '')
           .toLowerCase()
@@ -63,7 +70,8 @@ export async function POST() {
           .replace(/\/.*$/, '')
           .replace(/^www\./, '')
           .split('.')[0]
-        if (urlClean && urlClean.length >= 4 && target.includes(urlClean)) return true
+        const urlNorm = normalizeToken(urlClean)
+        if (urlClean && urlClean.length >= 4 && (target.includes(urlClean) || (urlNorm.length >= 4 && targetNorm.includes(urlNorm)))) return true
 
         return false
       })
@@ -71,7 +79,7 @@ export async function POST() {
 
     // 2. Consultar Preapprovals (Suscripciones) autorizadas en Mercado Pago
     const preapprovalRes = await fetch('https://api.mercadopago.com/preapproval/search?limit=50', {
-      headers: { Authorization: `Bearer ${MP_ACCESS_TOKEN}` },
+      headers: { Authorization: `Bearer ${mpAccessToken}` },
     })
     const preapprovalData = await preapprovalRes.json().catch(() => ({ results: [] }))
     const preapprovals = preapprovalData.results || []
@@ -91,6 +99,8 @@ export async function POST() {
               mpPreapprovalId: sub.id,
               actualizadoEn: serverTimestamp(),
             })
+            matched.metodoCobro = 'MP_SUSCRIPCION'
+            matched.mpPreapprovalId = sub.id
             updatedClients.push(matched.nombre)
           }
         }
@@ -99,7 +109,7 @@ export async function POST() {
 
     // 3. Consultar últimos pagos de Mercado Pago para detectar cobros de suscripción
     const paymentsRes = await fetch('https://api.mercadopago.com/v1/payments/search?sort=date_created&criteria=desc&limit=50', {
-      headers: { Authorization: `Bearer ${MP_ACCESS_TOKEN}` },
+      headers: { Authorization: `Bearer ${mpAccessToken}` },
     })
     const paymentsData = await paymentsRes.json().catch(() => ({ results: [] }))
     const payments = paymentsData.results || []
@@ -161,6 +171,7 @@ export async function POST() {
           await updateDoc(doc(db, 'clientes', matched.id), {
             metodoCobro: 'MP_SUSCRIPCION',
             estadoPago: 'AL_DIA',
+            ...(subId && matched.mpPreapprovalId !== subId ? { mpPreapprovalId: subId } : {}),
             actualizadoEn: serverTimestamp(),
           })
           synchronizedPayments.push({
@@ -188,6 +199,7 @@ export async function POST() {
             estadoPago: 'AL_DIA',
             metodoCobro: 'MP_SUSCRIPCION',
             ultimoPago: fechaPago,
+            ...(subId && matched.mpPreapprovalId !== subId ? { mpPreapprovalId: subId } : {}),
             actualizadoEn: serverTimestamp(),
           })
 

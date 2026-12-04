@@ -1,8 +1,12 @@
 import { MercadoPagoConfig, Preference, Payment } from 'mercadopago'
 import crypto from 'crypto'
 
+export function getMercadoPagoAccessToken(): string {
+  return (process.env.MP_ACCESS_TOKEN || '').trim()
+}
+
 const MP_ACCESS_TOKEN =
-  process.env.MP_ACCESS_TOKEN ||
+  getMercadoPagoAccessToken() ||
   'APP_USR-0000000000000000-000000-00000000000000000000000000000000-000000'
 
 export const mpConfig = new MercadoPagoConfig({
@@ -92,7 +96,7 @@ export function verifyMercadoPagoSignature(options: {
   requestIdHeader: string | null
   dataId: string
 }): boolean {
-  const secretEnv = process.env.MP_WEBHOOK_SECRET
+  const secretEnv = (process.env.MP_WEBHOOK_SECRET || '').trim()
   if (!secretEnv) {
     // If webhook secret is not configured in environment, log warning and allow for dev testing
     console.warn('[MercadoPago Webhook] MP_WEBHOOK_SECRET is not set. Skipping HMAC verification.')

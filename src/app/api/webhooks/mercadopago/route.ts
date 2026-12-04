@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server'
-import { paymentClient, verifyMercadoPagoSignature } from '@/lib/mercadopago'
+import { getMercadoPagoAccessToken, paymentClient, verifyMercadoPagoSignature } from '@/lib/mercadopago'
 import { sendVaultAccessEmail } from '@/lib/resend'
 import { mercadopagoWebhookPayloadSchema } from '@/schemas/mercadopago'
 import { checkOrderExists, createOrderRecord } from '@/lib/dal/orders'
@@ -53,13 +53,96 @@ export async function POST(req: Request) {
     }
 
     // Filter event type
-    const eventType = body.type || body.action
-    if (eventType && !eventType.includes('payment')) {
+    const eventType = String(body.type || body.action || url.searchParams.get('type') || '')
+
+    // Handle preapproval (subscription activation/update) webhooks
+    if (eventType.includes('preapproval')) {
+      const mpAccessToken = getMercadoPagoAccessToken()
+      if (!mpAccessToken) {
+        return NextResponse.json({ status: 'ignored', reason: 'MP_ACCESS_TOKEN not configured' }, { status: 200 })
+      }
+      try {
+        const preRes = await fetch(
+          `https://api.mercadopago.com/preapproval/${encodeURIComponent(String(dataId))}`,
+          {
+            headers: { Authorization: `Bearer ${mpAccessToken}` },
+            cache: 'no-store',
+          }
+        )
+        if (!preRes.ok) {
+          return NextResponse.json({ status: 'ignored', reason: `Preapproval fetch failed (${preRes.status})` }, { status: 200 })
+        }
+        const sub = (await preRes.json()) as Record<string, unknown>
+        if (sub.status !== 'authorized') {
+          return NextResponse.json({ status: 'ignored', preapprovalStatus: sub.status }, { status: 200 })
+        }
+
+        await ensureServerAuth()
+        const clisSnap = await getDocs(collection(db, 'clientes'))
+        const clientes: Cliente[] = clisSnap.docs.map(d => ({ id: d.id, ...d.data() } as Cliente))
+        const fullSearchText = `${sub.reason || ''} ${sub.back_url || ''} ${sub.external_reference || ''} ${sub.payer_first_name || ''} ${sub.payer_last_name || ''} ${sub.payer_email || ''} ${sub.id || ''}`
+        const matched = matchClienteForMercadoPago(clientes, {
+          text: fullSearchText,
+          extRef: String(sub.external_reference || ''),
+          subscriptionId: String(sub.id || ''),
+        })
+
+        if (!matched || !matched.id) {
+          return NextResponse.json({ status: 'ignored', reason: 'No matching client for preapproval' }, { status: 200 })
+        }
+
+        await updateDoc(doc(db, 'clientes', matched.id), {
+          metodoCobro: 'MP_SUSCRIPCION',
+          mpPreapprovalId: String(sub.id),
+          actualizadoEn: serverTimestamp(),
+        })
+
+        return NextResponse.json({
+          status: 'success',
+          type: 'client_preapproval',
+          preapprovalId: String(sub.id),
+          clienteId: matched.id,
+        }, { status: 200 })
+      } catch (err) {
+        console.error('[MercadoPago Webhook] Error processing preapproval:', err)
+        return NextResponse.json({ status: 'ignored', reason: 'Error processing preapproval' }, { status: 200 })
+      }
+    }
+
+    // Resolve authorized_payment webhook to underlying payment ID
+    let resolvedDataId = String(dataId)
+    if (eventType.includes('authorized_payment')) {
+      const mpAccessToken = getMercadoPagoAccessToken()
+      if (!mpAccessToken) {
+        return NextResponse.json({ status: 'ignored', reason: 'MP_ACCESS_TOKEN not configured' }, { status: 200 })
+      }
+      try {
+        const authPayRes = await fetch(
+          `https://api.mercadopago.com/authorized_payments/${encodeURIComponent(String(dataId))}`,
+          {
+            headers: { Authorization: `Bearer ${mpAccessToken}` },
+            cache: 'no-store',
+          }
+        )
+        if (!authPayRes.ok) {
+          return NextResponse.json({ status: 'ignored', reason: `authorized_payment fetch failed (${authPayRes.status})` }, { status: 200 })
+        }
+        const authPayment = (await authPayRes.json()) as { payment?: { id?: string | number } }
+        const resolvedPaymentId = authPayment?.payment?.id ? String(authPayment.payment.id) : ''
+        if (!resolvedPaymentId) {
+          return NextResponse.json({ status: 'ignored', reason: 'authorized_payment without payment.id' }, { status: 200 })
+        }
+        resolvedDataId = resolvedPaymentId
+      } catch (err) {
+        console.error('[MercadoPago Webhook] Error resolving authorized_payment:', err)
+        return NextResponse.json({ status: 'ignored', reason: 'Error resolving authorized_payment' }, { status: 200 })
+      }
+    } else if (eventType && !eventType.includes('payment')) {
       return NextResponse.json({ status: 'ignored', reason: `Event type ${eventType} ignored` }, { status: 200 })
     }
 
     // 3. Query real payment status from Mercado Pago API
-    const paymentId = String(dataId)
+    const paymentId = resolvedDataId
     let payment: Record<string, unknown> | null = null
 
     try {
@@ -179,6 +262,55 @@ export async function POST(req: Request) {
   }
 }
 
+function normalizeSearchToken(value: string): string {
+  return value.toLowerCase().replace(/[^a-z0-9]/g, '')
+}
+
+function extractDomainSlug(url: string): string {
+  return (url || '')
+    .toLowerCase()
+    .replace(/^https?:\/\//, '')
+    .replace(/\/.*$/, '')
+    .replace(/^www\./, '')
+    .split('.')[0]
+}
+
+function matchClienteForMercadoPago(
+  clientes: Cliente[],
+  opts: { text: string; extRef?: string; subscriptionId?: string }
+): Cliente | undefined {
+  const fullSearch = (opts.text || '').toLowerCase()
+  const fullSearchNorm = normalizeSearchToken(fullSearch)
+  const extRefLower = (opts.extRef || '').toLowerCase()
+  const extRefNorm = normalizeSearchToken(extRefLower)
+  const subscriptionId = (opts.subscriptionId || '').trim()
+
+  return clientes.find(c => {
+    // 1. Coincidencia directa e infalible por ID de suscripción única de Mercado Pago
+    if (c.mpPreapprovalId && subscriptionId && c.mpPreapprovalId.toLowerCase() === subscriptionId.toLowerCase()) {
+      return true
+    }
+    if (c.mpPreapprovalId && fullSearch.includes(c.mpPreapprovalId.toLowerCase())) {
+      return true
+    }
+
+    // 2. Coincidencia por external reference
+    const cName = (c.nombre || '').toLowerCase().trim()
+    const cNameNorm = normalizeSearchToken(cName)
+    const cUrl = extractDomainSlug(c.url || '')
+    const cUrlNorm = normalizeSearchToken(cUrl)
+
+    if (extRefLower && cNameNorm && extRefNorm.includes(cNameNorm)) return true
+    if (extRefLower && cUrl && (extRefLower.includes(cUrl) || (cUrlNorm && extRefNorm.includes(cUrlNorm)))) return true
+
+    // 3. Coincidencia por nombre o dominio en la descripción de la suscripción
+    if (cName && cName.length >= 3 && (fullSearch.includes(cName) || (cNameNorm.length >= 3 && fullSearchNorm.includes(cNameNorm)))) return true
+    if (cUrl && cUrl.length >= 4 && (fullSearch.includes(cUrl) || (cUrlNorm.length >= 4 && fullSearchNorm.includes(cUrlNorm)))) return true
+
+    return false
+  })
+}
+
 /**
  * Detecta y procesa automáticamente cobros de suscripción o mantenimiento de clientes KevDev
  */
@@ -193,7 +325,7 @@ async function processClientSubscriptionPayment(
   const poi = (payment.point_of_interaction || {}) as Record<string, unknown>
   const txData = (poi.transaction_data || {}) as Record<string, unknown>
   const subscriptionId = String(txData.subscription_id || '')
-  const fullSearch = `${desc} ${extRef} ${payerEmail} ${subscriptionId}`.toLowerCase()
+  const fullSearch = `${desc} ${extRef} ${payerEmail} ${subscriptionId}`
 
   // Descartar compras de productos del Vault (infoproductos)
   if (desc.includes('WhatsApp AI Closer') || desc.includes('Blueprints') || extRef.startsWith('VAULT-')) {
@@ -206,32 +338,10 @@ async function processClientSubscriptionPayment(
     const clientes: Cliente[] = clisSnap.docs.map(d => ({ id: d.id, ...d.data() } as Cliente))
 
     // Buscar coincidencia con algún cliente de KevDev con jerarquía estricta
-    const matched = clientes.find(c => {
-      // 1. Coincidencia directa e infalible por ID de suscripción única de Mercado Pago
-      if (c.mpPreapprovalId && subscriptionId && c.mpPreapprovalId.toLowerCase() === subscriptionId.toLowerCase()) {
-        return true
-      }
-      if (c.mpPreapprovalId && fullSearch.includes(c.mpPreapprovalId.toLowerCase())) {
-        return true
-      }
-
-      // 2. Coincidencia por external reference
-      const cName = (c.nombre || '').toLowerCase().trim()
-      const cUrl = (c.url || '')
-        .toLowerCase()
-        .replace(/^https?:\/\//, '')
-        .replace(/\/.*$/, '')
-        .replace(/^www\./, '')
-        .split('.')[0]
-
-      if (extRef && cName && extRef.toLowerCase().includes(cName.replace(/\s+/g, ''))) return true
-      if (extRef && cUrl && extRef.toLowerCase().includes(cUrl)) return true
-
-      // 3. Coincidencia por nombre en la descripción de la suscripción (ej: "Brian Recke", "Nievas")
-      if (cName && cName.length >= 3 && fullSearch.includes(cName)) return true
-      if (cUrl && cUrl.length >= 4 && fullSearch.includes(cUrl)) return true
-
-      return false
+    const matched = matchClienteForMercadoPago(clientes, {
+      text: fullSearch,
+      extRef,
+      subscriptionId,
     })
 
     if (!matched || !matched.id) return false
@@ -245,6 +355,8 @@ async function processClientSubscriptionPayment(
       where('referencia', '==', String(paymentId))
     )
     const dupSnap = await getDocs(dupQuery)
+
+    const subscriptionFields = subscriptionId ? { mpPreapprovalId: subscriptionId } : {}
 
     if (dupSnap.empty) {
       await addDoc(collection(db, 'historialPagos'), {
@@ -264,10 +376,20 @@ async function processClientSubscriptionPayment(
         estadoPago: 'AL_DIA',
         metodoCobro: 'MP_SUSCRIPCION',
         ultimoPago: fechaPago,
+        ...subscriptionFields,
         actualizadoEn: serverTimestamp(),
       })
 
       console.log(`[MercadoPago Webhook] Cobro de suscripción registrado para ${matched.nombre} ($${monto})`)
+    } else if (
+      matched.metodoCobro !== 'MP_SUSCRIPCION' ||
+      (subscriptionId && matched.mpPreapprovalId !== subscriptionId)
+    ) {
+      await updateDoc(doc(db, 'clientes', matched.id), {
+        metodoCobro: 'MP_SUSCRIPCION',
+        ...subscriptionFields,
+        actualizadoEn: serverTimestamp(),
+      })
     }
 
     return true

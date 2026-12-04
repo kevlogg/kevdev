@@ -47,7 +47,7 @@ export async function POST(req: Request) {
       )
     }
 
-    const { clienteId, monto, concepto, fecha, medioPago, metodo, referencia, confirmado } = body
+    const { clienteId, monto, concepto, fecha, medioPago, metodo, referencia, confirmado, metodoCobro, mpPreapprovalId } = body
 
     if (!clienteId || !monto || isNaN(Number(monto))) {
       return NextResponse.json(
@@ -135,11 +135,18 @@ export async function POST(req: Request) {
     // 5. Actualizar el estado de la cuenta del cliente a 'AL_DIA'
     if (confirmado !== false && targetClienteId) {
       try {
-        await updateDoc(doc(db, 'clientes', targetClienteId), {
+        const clientUpdate: Record<string, unknown> = {
           estadoPago: 'AL_DIA',
           ultimoPago: fechaFinal,
           actualizadoEn: serverTimestamp(),
-        })
+        }
+        if (typeof metodoCobro === 'string' && ['MP_SUSCRIPCION', 'MANUAL', 'MP_LINK'].includes(metodoCobro)) {
+          clientUpdate.metodoCobro = metodoCobro
+        }
+        if (typeof mpPreapprovalId === 'string' && mpPreapprovalId.trim()) {
+          clientUpdate.mpPreapprovalId = mpPreapprovalId.trim()
+        }
+        await updateDoc(doc(db, 'clientes', targetClienteId), clientUpdate)
       } catch (updErr) {
         console.warn('Advertencia actualizando estadoPago en cliente:', updErr)
       }
