@@ -28,6 +28,11 @@ jobs:
         with:
           node-version: 22
       - name: Deploy to Firebase App Hosting
-        run: npx firebase-tools@latest deploy --only apphosting --project kevdev-1234 --non-interactive
+        run: |
+          npx firebase-tools@latest deploy --only apphosting --project kevdev-1234 --non-interactive || (
+            echo "First deploy attempt failed; retrying in 10s..."
+            sleep 10
+            npx firebase-tools@latest deploy --only apphosting --project kevdev-1234 --non-interactive
+          )
         env:
           GOOGLE_APPLICATION_CREDENTIALS: ${{ steps.auth.outputs.credentials_file_path }}
