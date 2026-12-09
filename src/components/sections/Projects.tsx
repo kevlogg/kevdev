@@ -18,6 +18,7 @@ const SAAS_IDS = new Set([
 const ECOM_IDS = new Set([
   'pajaros-en-la-cabeza',
   'dulce-hogar',
+  'electrosale',
   'sitio-automotor',
   'aura-farm',
 ])
