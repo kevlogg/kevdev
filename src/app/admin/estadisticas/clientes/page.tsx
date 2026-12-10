@@ -286,6 +286,26 @@ export default function EstadisticasClientesPage() {
         >
           💼 Métricas y Salud Financiera de Clientes
         </Link>
+        <Link
+          href="/admin/estadisticas/consumo"
+          style={{
+            padding: '8px 16px',
+            borderRadius: 8,
+            background: 'transparent',
+            border: '1px solid var(--color-border)',
+            color: 'var(--color-muted)',
+            fontFamily: 'var(--font-ui)',
+            fontSize: '0.875rem',
+            fontWeight: 500,
+            textDecoration: 'none',
+            display: 'flex',
+            alignItems: 'center',
+            gap: 8,
+            transition: 'all 0.2s',
+          }}
+        >
+          ☁️ Consumo Firebase & GCP
+        </Link>
       </div>
 
       {/* ── 2. HEADER Y ACCIONES ─────────────────────────────────────────── */}

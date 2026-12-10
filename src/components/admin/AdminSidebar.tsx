@@ -10,6 +10,7 @@ const NAV_ITEMS = [
   { href: '/admin/clientes',             label: 'Clientes',             icon: '👥' },
   { href: '/admin/estadisticas/web',      label: 'Estadísticas Web',     icon: '🌐' },
   { href: '/admin/estadisticas/clientes', label: 'Métricas Clientes',    icon: '💼' },
+  { href: '/admin/estadisticas/consumo',  label: 'Consumo Firebase',     icon: '☁️' },
   { href: '/admin/presupuesto',          label: 'Presupuesto',          icon: '💰' },
   { href: '/admin/mensajes',             label: 'Mensajes',             icon: '💬' },
   { href: '/admin/resenas-qr',           label: 'Reseñas / QR Dinámicos', icon: '⭐' },

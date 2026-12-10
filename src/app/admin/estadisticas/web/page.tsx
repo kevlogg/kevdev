@@ -97,6 +97,26 @@ export default function EstadisticasWebPage() {
         >
           <span>💼</span> Salud Financiera de Clientes
         </Link>
+        <Link
+          href="/admin/estadisticas/consumo"
+          style={{
+            padding: '0.65rem 1.25rem',
+            borderRadius: 12,
+            background: 'rgba(255, 255, 255, 0.03)',
+            border: '1px solid rgba(255, 255, 255, 0.08)',
+            color: 'var(--color-muted)',
+            fontFamily: 'var(--font-ui)',
+            fontSize: '0.875rem',
+            fontWeight: 500,
+            textDecoration: 'none',
+            display: 'flex',
+            alignItems: 'center',
+            gap: '0.5rem',
+            transition: 'all 0.2s ease',
+          }}
+        >
+          <span>☁️</span> Consumo Firebase & GCP
+        </Link>
       </div>
 
       {/* ── 2. HEADER PRINCIPAL Y FILTROS DEDICADOS ───────────────────────────────── */}
