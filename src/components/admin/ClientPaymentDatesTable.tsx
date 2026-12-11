@@ -422,7 +422,7 @@ export default function ClientPaymentDatesTable({
       if (data.success) {
         setSyncMsg({ text: `✓ ${data.message}` })
         setTimeout(() => setSyncMsg(null), 6000)
-        if (data.updatedClientsCount > 0 || data.synchronizedPaymentsCount > 0) {
+        if (data.updatedClientsCount > 0 || data.synchronizedPaymentsCount > 0 || data.rejectedPaymentsCount > 0) {
           window.location.reload()
         }
       } else {

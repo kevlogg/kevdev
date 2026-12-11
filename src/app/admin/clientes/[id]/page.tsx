@@ -10,6 +10,7 @@ import {
 } from '@/lib/firestore'
 import { CHECKLIST_STEPS } from '@/lib/checklist-steps'
 import { SITUACIONES } from '@/lib/cliente-ui'
+import { getMpRejectionReason, isRejectedPago } from '@/lib/mp-status'
 
 const ESTADOS: EstadoCliente[] = [
   'prospecto', 'contactado', 'demo', 'negociacion', 'cerrado', 'entregado',
@@ -951,8 +952,10 @@ export default function ClienteDetailPage() {
               <tbody>
                 {sortedPagos.map(p => {
                   const isWebhook = p.origen === 'WEBHOOK' || p.metodo === 'pasarela'
+                  const isRejected = isRejectedPago(p)
+                  const rejectionReason = isRejected ? (p.motivoRechazo || getMpRejectionReason(p.statusDetail, p.estado)) : ''
                   return (
-                    <tr key={p.id} style={{ borderBottom: '1px solid var(--color-border)' }}>
+                    <tr key={p.id} style={{ borderBottom: '1px solid var(--color-border)', background: isRejected ? 'rgba(248, 113, 113, 0.04)' : undefined }}>
                       <td style={{ padding: '10px 12px', fontFamily: 'var(--font-mono)', fontSize: '0.8125rem', color: 'var(--color-star)', whiteSpace: 'nowrap', minWidth: 105 }}>
                         {formatFechaDisplay(p.fecha)}
                       </td>
@@ -1042,6 +1045,18 @@ export default function ClienteDetailPage() {
                             )}
                           </div>
                         )}
+                        {isRejected && (
+                          <div style={{ marginTop: 4, display: 'flex', flexDirection: 'column', gap: 2 }}>
+                            <span style={{ fontFamily: 'var(--font-ui)', fontSize: '0.75rem', color: '#f87171', fontWeight: 500 }}>
+                              Motivo: {rejectionReason}
+                            </span>
+                            {p.statusDetail && (
+                              <span style={{ fontFamily: 'var(--font-mono)', fontSize: '0.6875rem', color: 'var(--color-muted)' }}>
+                                {p.statusDetail}
+                              </span>
+                            )}
+                          </div>
+                        )}
                       </td>
                       <td style={{ padding: '10px 12px', fontFamily: 'var(--font-ui)', fontSize: '0.75rem', color: 'var(--color-muted)', whiteSpace: 'nowrap' }}>
                         <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
@@ -1053,25 +1068,44 @@ export default function ClienteDetailPage() {
                           )}
                         </div>
                       </td>
-                      <td style={{ padding: '10px 12px', fontFamily: 'var(--font-mono)', fontSize: '0.875rem', fontWeight: 600, color: 'var(--color-star)', whiteSpace: 'nowrap' }}>
+                      <td style={{ padding: '10px 12px', fontFamily: 'var(--font-mono)', fontSize: '0.875rem', fontWeight: 600, color: isRejected ? '#f87171' : 'var(--color-star)', whiteSpace: 'nowrap' }}>
                         {formatARS(p.monto)}
                       </td>
                       <td style={{ padding: '10px 12px', fontFamily: 'var(--font-mono)', fontSize: '0.6875rem', color: 'var(--color-faint)', whiteSpace: 'nowrap' }}>
                         {p.referencia || '—'}
                       </td>
                       <td style={{ padding: '10px 12px', whiteSpace: 'nowrap' }}>
-                        <button
-                          onClick={() => p.id && handleTogglePago(p.id, p.confirmado)}
-                          style={{
-                            background: p.confirmado ? 'rgba(74, 222, 128, 0.12)' : 'rgba(245, 158, 11, 0.12)',
-                            color: p.confirmado ? '#4ade80' : '#f59e0b',
-                            border: `1px solid ${p.confirmado ? '#4ade8040' : '#f59e0b40'}`,
-                            borderRadius: 99, padding: '2px 8px', fontSize: '0.6875rem', fontFamily: 'var(--font-mono)',
-                            cursor: 'pointer', whiteSpace: 'nowrap'
-                          }}
-                        >
-                          {p.confirmado ? '✓ Confirmado' : '⏳ Pendiente'}
-                        </button>
+                        {isRejected ? (
+                          <span
+                            title={p.statusDetail || rejectionReason}
+                            style={{
+                              background: 'rgba(248, 113, 113, 0.12)',
+                              color: '#f87171',
+                              border: '1px solid rgba(248, 113, 113, 0.35)',
+                              borderRadius: 99,
+                              padding: '2px 8px',
+                              fontSize: '0.6875rem',
+                              fontFamily: 'var(--font-mono)',
+                              whiteSpace: 'nowrap',
+                              display: 'inline-block',
+                            }}
+                          >
+                            ✕ Rechazado
+                          </span>
+                        ) : (
+                          <button
+                            onClick={() => p.id && handleTogglePago(p.id, p.confirmado)}
+                            style={{
+                              background: p.confirmado ? 'rgba(74, 222, 128, 0.12)' : 'rgba(245, 158, 11, 0.12)',
+                              color: p.confirmado ? '#4ade80' : '#f59e0b',
+                              border: `1px solid ${p.confirmado ? '#4ade8040' : '#f59e0b40'}`,
+                              borderRadius: 99, padding: '2px 8px', fontSize: '0.6875rem', fontFamily: 'var(--font-mono)',
+                              cursor: 'pointer', whiteSpace: 'nowrap'
+                            }}
+                          >
+                            {p.confirmado ? '✓ Confirmado' : '⏳ Pendiente'}
+                          </button>
+                        )}
                       </td>
                       <td style={{ padding: '10px 12px', textAlign: 'center', width: 60 }}>
                         <button

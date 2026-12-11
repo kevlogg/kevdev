@@ -16,6 +16,7 @@ import {
 } from '@/lib/cliente-ui'
 import ClientRevenueChart from '@/components/admin/ClientRevenueChart'
 import ClientPaymentDatesTable from '@/components/admin/ClientPaymentDatesTable'
+import { getMpRejectionReason, isRejectedPago } from '@/lib/mp-status'
 
 function formatARS(n: number) {
   return new Intl.NumberFormat('es-AR', {
@@ -817,12 +818,15 @@ export default function EstadisticasClientesPage() {
                       const clientFound = clientResolver.resolve(p.clienteId, p.concepto)
                       const clientName = clientFound?.nombre || 'Cliente General'
                       const isWebhook = p.origen === 'WEBHOOK' || p.metodo === 'pasarela'
+                      const isRejected = isRejectedPago(p)
+                      const rejectionReason = isRejected ? (p.motivoRechazo || getMpRejectionReason(p.statusDetail, p.estado)) : ''
 
                       return (
                         <tr
                           key={p.id || `${p.fecha}-${idx}`}
                           style={{
                             borderBottom: '1px solid rgba(255, 255, 255, 0.04)',
+                            background: isRejected ? 'rgba(248, 113, 113, 0.04)' : undefined,
                             transition: 'background 0.15s',
                           }}
                         >
@@ -852,6 +856,11 @@ export default function EstadisticasClientesPage() {
                               <span style={{ fontFamily: 'var(--font-ui)', fontSize: '0.6875rem', color: 'var(--color-faint)' }}>
                                 {p.concepto || 'Cuota de servicio'}
                               </span>
+                              {isRejected && (
+                                <span style={{ fontFamily: 'var(--font-ui)', fontSize: '0.6875rem', color: '#f87171', marginTop: 2 }}>
+                                  Motivo: {rejectionReason}{p.statusDetail ? ` (${p.statusDetail})` : ''}
+                                </span>
+                              )}
                             </div>
                           </td>
                           <td style={{ padding: '12px' }}>
@@ -872,20 +881,20 @@ export default function EstadisticasClientesPage() {
                               </span>
                             </div>
                           </td>
-                          <td style={{ padding: '12px', textAlign: 'right', fontFamily: 'var(--font-mono)', fontSize: '0.875rem', fontWeight: 700, color: '#4ade80' }}>
-                            +{formatARS(p.monto)}
+                          <td style={{ padding: '12px', textAlign: 'right', fontFamily: 'var(--font-mono)', fontSize: '0.875rem', fontWeight: 700, color: isRejected ? '#f87171' : '#4ade80' }}>
+                            {isRejected ? formatARS(p.monto) : `+${formatARS(p.monto)}`}
                           </td>
                           <td style={{ padding: '12px', textAlign: 'center' }}>
                             <span style={{
                               fontFamily: 'var(--font-mono)',
                               fontSize: '0.6875rem',
                               fontWeight: 700,
-                              color: p.confirmado ? '#4ade80' : '#f59e0b',
-                              background: p.confirmado ? 'rgba(74, 222, 128, 0.1)' : 'rgba(245, 158, 11, 0.1)',
+                              color: isRejected ? '#f87171' : p.confirmado ? '#4ade80' : '#f59e0b',
+                              background: isRejected ? 'rgba(248, 113, 113, 0.12)' : p.confirmado ? 'rgba(74, 222, 128, 0.1)' : 'rgba(245, 158, 11, 0.1)',
                               padding: '2px 8px',
                               borderRadius: 99,
                             }}>
-                              {p.confirmado ? 'Auditado' : 'Pendiente'}
+                              {isRejected ? 'Rechazado' : p.confirmado ? 'Auditado' : 'Pendiente'}
                             </span>
                           </td>
                         </tr>

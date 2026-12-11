@@ -21,6 +21,7 @@ import {
   ESTADO_PAGO_COLORS,
 } from '@/lib/cliente-ui'
 import ClientPaymentDatesTable from '@/components/admin/ClientPaymentDatesTable'
+import { getMpRejectionReason, isRejectedPago } from '@/lib/mp-status'
 
 const DEMOS: DemoEstado[] = ['SIN HACER', 'PRESENTADA', 'HECHA', '']
 
@@ -1056,6 +1057,8 @@ export default function DashboardPage() {
                   const clientFound = clientMap.get(normCid)
                   const displayName = clientFound?.nombre || p.concepto || 'Pago registrado'
                   const originLabel = p.origen === 'WEBHOOK' || p.metodo === 'pasarela' ? 'Automático' : 'Manual'
+                  const isRejected = isRejectedPago(p)
+                  const rejectionReason = isRejected ? (p.motivoRechazo || getMpRejectionReason(p.statusDetail, p.estado)) : ''
 
                   return (
                     <div
@@ -1065,8 +1068,8 @@ export default function DashboardPage() {
                         justifyContent: 'space-between',
                         alignItems: 'center',
                         padding: '10px 12px',
-                        background: 'rgba(255, 255, 255, 0.02)',
-                        border: '1px solid var(--color-border)',
+                        background: isRejected ? 'rgba(248, 113, 113, 0.05)' : 'rgba(255, 255, 255, 0.02)',
+                        border: `1px solid ${isRejected ? 'rgba(248, 113, 113, 0.3)' : 'var(--color-border)'}`,
                         borderRadius: 10,
                         gap: 12,
                       }}
@@ -1087,17 +1090,22 @@ export default function DashboardPage() {
                           <span style={{
                             fontFamily: 'var(--font-mono)',
                             fontSize: '0.625rem',
-                            color: 'var(--color-muted)',
-                            background: 'rgba(255,255,255,0.06)',
+                            color: isRejected ? '#f87171' : 'var(--color-muted)',
+                            background: isRejected ? 'rgba(248, 113, 113, 0.12)' : 'rgba(255,255,255,0.06)',
                             padding: '1px 5px',
                             borderRadius: 4,
                           }}>
-                            {originLabel}
+                            {isRejected ? 'Rechazado' : originLabel}
                           </span>
                         </div>
                         <span style={{ fontFamily: 'var(--font-mono)', fontSize: '0.6875rem', color: 'var(--color-faint)' }}>
                           {formatDateDisplay(p.fecha)} • {p.medioPago || 'Transferencia'}
                         </span>
+                        {isRejected && (
+                          <span style={{ fontFamily: 'var(--font-ui)', fontSize: '0.6875rem', color: '#f87171' }}>
+                            {rejectionReason}{p.statusDetail ? ` (${p.statusDetail})` : ''}
+                          </span>
+                        )}
                       </div>
 
                       <div style={{ textAlign: 'right', flexShrink: 0 }}>
@@ -1105,9 +1113,9 @@ export default function DashboardPage() {
                           fontFamily: 'var(--font-mono)',
                           fontSize: '0.9375rem',
                           fontWeight: 700,
-                          color: '#4ade80',
+                          color: isRejected ? '#f87171' : '#4ade80',
                         }}>
-                          +{formatARS(p.monto)}
+                          {isRejected ? formatARS(p.monto) : `+${formatARS(p.monto)}`}
                         </span>
                       </div>
                     </div>

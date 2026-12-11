@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server'
 import { getMercadoPagoAccessToken, paymentClient, verifyMercadoPagoSignature } from '@/lib/mercadopago'
+import { getMpRejectionReason } from '@/lib/mp-status'
 import { sendVaultAccessEmail } from '@/lib/resend'
 import { mercadopagoWebhookPayloadSchema } from '@/schemas/mercadopago'
 import { checkOrderExists, createOrderRecord } from '@/lib/dal/orders'
@@ -153,7 +154,7 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: `No se pudo obtener el pago de Mercado Pago: ${errorMessage}` }, { status: 500 })
     }
 
-    if (!payment || payment.status !== 'approved') {
+    if (!payment || (payment.status !== 'approved' && payment.status !== 'rejected')) {
       console.log(`[MercadoPago Webhook] Payment ${paymentId} status is '${payment?.status}'. No action required.`)
       return NextResponse.json({ status: 'received', paymentStatus: payment?.status }, { status: 200 })
     }
@@ -164,9 +165,17 @@ export async function POST(req: Request) {
       return NextResponse.json({
         status: 'success',
         type: 'client_subscription',
-        message: 'Pago de suscripción de cliente registrado con éxito en KevDev.',
+        paymentStatus: payment.status,
+        message: payment.status === 'rejected'
+          ? 'Intento de cobro rechazado registrado en KevDev.'
+          : 'Pago de suscripción de cliente registrado con éxito en KevDev.',
         paymentId,
       }, { status: 200 })
+    }
+
+    if (payment.status !== 'approved') {
+      console.log(`[MercadoPago Webhook] Payment ${paymentId} status is '${payment.status}'. No action required.`)
+      return NextResponse.json({ status: 'received', paymentStatus: payment.status }, { status: 200 })
     }
 
     // 4. Idempotency Check using DAL
@@ -346,6 +355,11 @@ async function processClientSubscriptionPayment(
 
     if (!matched || !matched.id) return false
 
+    const isApproved = payment.status === 'approved'
+    const isRejected = payment.status === 'rejected'
+    const statusDetail = String(payment.status_detail || '')
+    const motivoRechazo = isRejected ? getMpRejectionReason(statusDetail, String(payment.status || '')) : ''
+
     const fechaPago = String(payment.date_approved || payment.date_created || new Date().toISOString()).split('T')[0]
     const monto = Number(payment.transaction_amount) || 0
 
@@ -363,33 +377,62 @@ async function processClientSubscriptionPayment(
         clienteId: matched.id,
         monto,
         fecha: fechaPago,
-        concepto: desc || 'Cuota Mensual (Suscripción Mercado Pago)',
+        concepto: desc || (isRejected ? 'Cuota Mensual (Intento rechazado)' : 'Cuota Mensual (Suscripción Mercado Pago)'),
         medioPago: 'MercadoPago',
         metodo: 'pasarela',
         referencia: String(paymentId),
-        confirmado: true,
+        confirmado: isApproved,
+        estado: isApproved ? 'approved' : 'rejected',
+        ...(isRejected ? { statusDetail, motivoRechazo } : {}),
         origen: 'WEBHOOK',
         creadoEn: serverTimestamp(),
       })
 
-      await updateDoc(doc(db, 'clientes', matched.id), {
-        estadoPago: 'AL_DIA',
-        metodoCobro: 'MP_SUSCRIPCION',
-        ultimoPago: fechaPago,
-        ...subscriptionFields,
-        actualizadoEn: serverTimestamp(),
-      })
-
-      console.log(`[MercadoPago Webhook] Cobro de suscripción registrado para ${matched.nombre} ($${monto})`)
-    } else if (
-      matched.metodoCobro !== 'MP_SUSCRIPCION' ||
-      (subscriptionId && matched.mpPreapprovalId !== subscriptionId)
-    ) {
-      await updateDoc(doc(db, 'clientes', matched.id), {
-        metodoCobro: 'MP_SUSCRIPCION',
-        ...subscriptionFields,
-        actualizadoEn: serverTimestamp(),
-      })
+      if (isApproved) {
+        await updateDoc(doc(db, 'clientes', matched.id), {
+          estadoPago: 'AL_DIA',
+          metodoCobro: 'MP_SUSCRIPCION',
+          ultimoPago: fechaPago,
+          ...subscriptionFields,
+          actualizadoEn: serverTimestamp(),
+        })
+        console.log(`[MercadoPago Webhook] Cobro de suscripción registrado para ${matched.nombre} ($${monto})`)
+      } else {
+        await updateDoc(doc(db, 'clientes', matched.id), {
+          ...(matched.estadoPago === 'AL_DIA' || !matched.estadoPago ? { estadoPago: 'PENDIENTE' } : {}),
+          metodoCobro: 'MP_SUSCRIPCION',
+          ...subscriptionFields,
+          actualizadoEn: serverTimestamp(),
+        })
+        console.log(`[MercadoPago Webhook] Intento rechazado registrado para ${matched.nombre}: ${statusDetail || 'rejected'}`)
+      }
+    } else {
+      const existingDoc = dupSnap.docs[0]
+      const existingData = existingDoc.data()
+      if (isApproved && existingData.estado === 'rejected') {
+        await updateDoc(doc(db, 'historialPagos', existingDoc.id), {
+          confirmado: true,
+          estado: 'approved',
+          statusDetail: '',
+          motivoRechazo: '',
+        })
+        await updateDoc(doc(db, 'clientes', matched.id), {
+          estadoPago: 'AL_DIA',
+          metodoCobro: 'MP_SUSCRIPCION',
+          ultimoPago: fechaPago,
+          ...subscriptionFields,
+          actualizadoEn: serverTimestamp(),
+        })
+      } else if (
+        matched.metodoCobro !== 'MP_SUSCRIPCION' ||
+        (subscriptionId && matched.mpPreapprovalId !== subscriptionId)
+      ) {
+        await updateDoc(doc(db, 'clientes', matched.id), {
+          metodoCobro: 'MP_SUSCRIPCION',
+          ...subscriptionFields,
+          actualizadoEn: serverTimestamp(),
+        })
+      }
     }
 
     return true

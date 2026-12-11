@@ -52,6 +52,9 @@ export interface HistorialPago {
   metodo?: 'manual' | 'pasarela' | string
   referencia?: string
   origen?: 'MANUAL' | 'WEBHOOK'
+  estado?: 'approved' | 'rejected' | 'pending' | string
+  statusDetail?: string
+  motivoRechazo?: string
 }
 
 export interface ChecklistProgreso {

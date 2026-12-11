@@ -11,6 +11,7 @@ import {
 } from 'firebase/firestore'
 import { db, ensureServerAuth } from '@/lib/firebase'
 import type { Cliente } from '@/lib/firestore'
+import { getMpRejectionReason } from '@/lib/mp-status'
 
 export const dynamic = 'force-dynamic'
 
@@ -115,9 +116,14 @@ export async function POST() {
     const payments = paymentsData.results || []
 
     const synchronizedPayments: Array<{ cliente: string; monto: number; fecha: string; ref: string }> = []
+    const rejectedPayments: Array<{ cliente: string; monto: number; fecha: string; ref: string; statusDetail: string }> = []
 
     for (const p of payments) {
-      if (p.status !== 'approved') continue
+      if (p.status !== 'approved' && p.status !== 'rejected') continue
+      const isApproved = p.status === 'approved'
+      const isRejected = p.status === 'rejected'
+      const statusDetail = String(p.status_detail || '')
+      const motivoRechazo = isRejected ? getMpRejectionReason(statusDetail, String(p.status || '')) : ''
 
       const desc = p.description || ''
       const extRef = p.external_reference || ''
@@ -150,6 +156,41 @@ export async function POST() {
       const dupSnap = await getDocs(dupQuery)
 
       if (dupSnap.empty) {
+        if (isRejected) {
+          await addDoc(collection(db, 'historialPagos'), {
+            clienteId: matched.id,
+            monto,
+            fecha: fechaPago,
+            concepto: desc || 'Cuota Mensual (Intento rechazado)',
+            medioPago: 'MercadoPago',
+            metodo: 'pasarela',
+            referencia: refId,
+            confirmado: false,
+            estado: 'rejected',
+            statusDetail,
+            motivoRechazo,
+            origen: 'WEBHOOK',
+            creadoEn: serverTimestamp(),
+          })
+
+          if (matched.metodoCobro !== 'MP_SUSCRIPCION' || (subId && matched.mpPreapprovalId !== subId)) {
+            await updateDoc(doc(db, 'clientes', matched.id), {
+              metodoCobro: 'MP_SUSCRIPCION',
+              ...(subId && matched.mpPreapprovalId !== subId ? { mpPreapprovalId: subId } : {}),
+              actualizadoEn: serverTimestamp(),
+            })
+          }
+
+          rejectedPayments.push({
+            cliente: matched.nombre,
+            monto,
+            fecha: fechaPago,
+            ref: refId,
+            statusDetail,
+          })
+          continue
+        }
+
         // También verificar si ya había un pago manual equivalente el mismo día y monto para no duplicar
         const manualQuery = query(
           collection(db, 'historialPagos'),
@@ -191,6 +232,7 @@ export async function POST() {
             metodo: 'pasarela',
             referencia: refId,
             confirmado: true,
+            estado: 'approved',
             origen: 'WEBHOOK',
             creadoEn: serverTimestamp(),
           })
@@ -216,10 +258,12 @@ export async function POST() {
     return NextResponse.json({
       success: true,
       synchronizedPaymentsCount: synchronizedPayments.length,
+      rejectedPaymentsCount: rejectedPayments.length,
       updatedClientsCount: updatedClients.length,
       synchronizedPayments,
+      rejectedPayments,
       updatedClients,
-      message: `Sincronización completada. ${synchronizedPayments.length} pagos sincronizados y ${updatedClients.length} suscripciones activas vinculadas.`,
+      message: `Sincronización completada. ${synchronizedPayments.length} pagos aprobados, ${rejectedPayments.length} rechazados y ${updatedClients.length} suscripciones activas vinculadas.`,
     })
   } catch (error: any) {
     console.error('Error en sync-mp-payments:', error)
